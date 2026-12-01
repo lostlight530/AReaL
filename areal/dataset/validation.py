@@ -494,17 +494,24 @@ def scan_jsonl(path: str, session: ValidationSession) -> None:
     Non-standard JSON constants (``NaN``, ``Infinity``) are rejected so that
     the scan matches what strict JSON consumers accept.
     """
-    with open(path, encoding="utf-8") as handle:
-        for line_number, raw in enumerate(handle, start=1):
+    # Binary mode: a single undecodable line is reported and skipped instead
+    # of aborting the whole scan (text mode raises while iterating).
+    with open(path, "rb") as handle:
+        for line_number, raw_bytes in enumerate(handle, start=1):
+            location = f"line {line_number}"
+            try:
+                raw = raw_bytes.decode("utf-8")
+            except UnicodeDecodeError as exc:
+                session.observe_unparseable(location, str(exc))
+                continue
             stripped = raw.strip()
             if not stripped:
                 continue
-            location = f"line {line_number}"
             try:
                 record = json.loads(
                     stripped, parse_constant=_reject_non_rfc8259_constant
                 )
-            except (json.JSONDecodeError, ValueError) as exc:
+            except (json.JSONDecodeError, ValueError, RecursionError) as exc:
                 session.observe_unparseable(location, str(exc))
                 continue
             session.observe(record, location)

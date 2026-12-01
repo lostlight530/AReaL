@@ -301,6 +301,60 @@ def test_invalid_json_line_is_reported_with_one_based_line_number(tmp_path, caps
     assert "[invalid_json]" in out
 
 
+def test_illegal_utf8_line_is_reported_and_scan_continues(tmp_path, capsys):
+    path = tmp_path / "mixed-encoding.jsonl"
+    path.write_bytes(
+        json.dumps(TEXT_RL_ROWS[0]).encode("utf-8")
+        + b"\n\xff\xfe not utf-8\n"
+        + json.dumps(TEXT_RL_ROWS[1]).encode("utf-8")
+        + b"\n"
+    )
+
+    code, out, _ = run_main(capsys, str(path), "--profile", "text-rl")
+
+    assert code == 1
+    assert "checked=3" in out
+    assert "invalid=1" in out
+    assert "line 2" in out
+    assert "[invalid_json]" in out
+
+
+def test_recursion_error_in_json_parsing_is_reported_and_scan_continues(
+    tmp_path, capsys, monkeypatch
+):
+    path = write_jsonl(tmp_path / "rl.jsonl", TEXT_RL_ROWS)
+    real_loads = json.loads
+    calls = {"n": 0}
+
+    def _flaky_loads(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RecursionError("maximum recursion depth exceeded")
+        return real_loads(*args, **kwargs)
+
+    monkeypatch.setattr(validation.json, "loads", _flaky_loads)
+
+    code, out, _ = run_main(capsys, str(path), "--profile", "text-rl")
+
+    assert code == 1
+    assert "checked=3" in out
+    assert "invalid=1" in out
+    assert "line 2" in out
+    assert "[invalid_json]" in out
+
+
+def test_missing_datasets_dependency_exits_with_code_two(tmp_path, capsys, monkeypatch):
+    data = tmp_path / "sft"
+    data.mkdir()
+
+    monkeypatch.setitem(sys.modules, "datasets", None)
+
+    code, _, err = run_main(capsys, str(data), "--profile", "tokenized-sft")
+
+    assert code == 2
+    assert "datasets" in err
+
+
 def test_blank_lines_are_ignored(tmp_path, capsys):
     path = tmp_path / "blank.jsonl"
     path.write_text(

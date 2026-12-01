@@ -110,9 +110,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _load_dataset_dir(path: str, split: str | None) -> tuple[Iterable, str | None]:
     """Load a ``save_to_disk()`` directory, resolving the split explicitly."""
-    from datasets import DatasetDict, load_from_disk
-
     try:
+        # Inside the try: a missing ``datasets`` install is a usage error
+        # (exit code 2), not an uncaught traceback.
+        from datasets import DatasetDict, load_from_disk
+
         loaded = load_from_disk(path)
     except Exception as exc:  # noqa: BLE001 - surfaced as a usage error
         raise InputError(f"cannot load dataset from {path}: {exc}") from exc
